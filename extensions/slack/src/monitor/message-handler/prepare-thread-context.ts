@@ -149,7 +149,11 @@ export async function resolveSlackThreadContextData(params: {
     sessionKey: params.sessionKey,
   });
 
-  if (threadInitialHistoryLimit > 0 && !threadSessionPreviousTimestamp) {
+  const shouldRefreshThreadHistory =
+    threadInitialHistoryLimit > 0 &&
+    (!threadSessionPreviousTimestamp || params.message.parent_user_id === params.ctx.botUserId);
+
+  if (shouldRefreshThreadHistory) {
     const threadHistory = await resolveSlackThreadHistory({
       channelId: params.message.channel,
       threadTs: params.threadTs,
@@ -229,7 +233,7 @@ export async function resolveSlackThreadContextData(params: {
       if (historyParts.length > 0) {
         threadHistoryBody = historyParts.join("\n\n");
         logVerbose(
-          `slack: populated thread history with ${filteredThreadHistory.length} messages for new session`,
+          `slack: populated thread history with ${filteredThreadHistory.length} messages for ${threadSessionPreviousTimestamp ? "existing" : "new"} session`,
         );
       }
     }

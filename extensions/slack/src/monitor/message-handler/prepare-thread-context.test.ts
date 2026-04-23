@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import type { App } from "@slack/bolt";
 import { resolveEnvelopeFormatOptions } from "openclaw/plugin-sdk/channel-inbound";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
@@ -81,6 +82,55 @@ describe("resolveSlackThreadContextData", () => {
 
     return { replies, result };
   }
+
+
+  it("refreshes thread history for existing sessions when replying to the current bot", async () => {
+    const { storePath } = storeFixture.makeTmpStorePath();
+    fs.writeFileSync(
+      storePath,
+      JSON.stringify({
+        "thread-session": {
+          updatedAt: Date.now(),
+        },
+      }),
+      "utf-8",
+    );
+
+    const replies = vi.fn().mockResolvedValue({
+      messages: [
+        { text: "older context", user: "U1", ts: "100.000" },
+        { text: "assistant follow-up", user: "U_BOT", ts: "100.500" },
+        { text: "current message", user: "U1", ts: "101.000" },
+      ],
+      response_metadata: { next_cursor: "" },
+    });
+    const ctx = createThreadContext({ replies });
+    ctx.botUserId = "U_BOT";
+    ctx.botId = "B1";
+    ctx.resolveUserName = async (id: string) => ({
+      name: id === "U1" ? "Alice" : "OpenClaw",
+    });
+
+    const result = await resolveSlackThreadContextData({
+      ctx,
+      account: createSlackTestAccount({ thread: { initialHistoryLimit: 20 } }),
+      message: createThreadMessage({ parent_user_id: "U_BOT" }),
+      isThreadReply: true,
+      threadTs: "100.000",
+      threadStarter: { text: "starter", userId: "U1", ts: "100.000" },
+      roomLabel: "#general",
+      storePath,
+      sessionKey: "thread-session",
+      allowFromLower: ["u1"],
+      allowNameMatching: false,
+      contextVisibilityMode: "allowlist",
+      envelopeOptions: resolveEnvelopeFormatOptions({} as OpenClawConfig),
+      effectiveDirectMedia: null,
+    });
+
+    expect(replies).toHaveBeenCalledTimes(1);
+    expect(result.threadHistoryBody).toContain("older context");
+  });
 
   it("omits non-allowlisted starter text and thread history messages", async () => {
     const { replies, result } = await resolveAllowlistedThreadContext({
